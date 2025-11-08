@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - URL Shortener</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="/" class="nav-brand">🔗 URL Shortener</a>
+            <div class="nav-menu">
+                <a href="/" class="nav-link">Home</a>
+                <a href="/dashboard.html" class="nav-link active">Dashboard</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="dashboard-container">
+        <div class="dashboard-header">
+            <h1>📊 URL Dashboard</h1>
+            <p class="subtitle">Manage and monitor your shortened URLs</p>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-icon">🔗</div>
+                <div class="stat-content">
+                    <div class="stat-value" id="totalUrls">0</div>
+                    <div class="stat-label">Total URLs</div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">👁️</div>
+                <div class="stat-content">
+                    <div class="stat-value" id="totalClicks">0</div>
+                    <div class="stat-label">Total Clicks</div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">🚀</div>
+                <div class="stat-content">
+                    <div class="stat-value" id="cacheStatus">Loading...</div>
+                    <div class="stat-label">Cache Status</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="🔍 Search by URL or short code...">
+        </div>
+
+        <div class="urls-container">
+            <h2>Your URLs</h2>
+            <div id="urlsList" class="urls-list">
+                <div class="loading-spinner">Loading URLs...</div>
+            </div>
+        </div>
+
+        <div class="cache-section">
+            <h2>Cache Management</h2>
+            <div class="cache-buttons">
+                <button onclick="getCacheStats()" class="btn btn-info">
+                    📊 View Cache Stats
+                </button>
+                <button onclick="clearCache('urlMappings')" class="btn btn-warning">
+                    🗑️ Clear URL Cache
+                </button>
+                <button onclick="clearCache('urlStats')" class="btn btn-warning">
+                    🗑️ Clear Stats Cache
+                </button>
+                <button onclick="clearAllCaches()" class="btn btn-danger">
+                    ⚠️ Clear All Caches
+                </button>
+            </div>
+            <div id="cacheInfo" class="cache-info"></div>
+        </div>
+    </div>
+
+    <script>
+        let allUrls = [];
+
+        // Load all data on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            loadAllUrls();
+            loadCacheStatus();
+        });
+
+        // Search functionality
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            const searchTerm = e.target.value.toLowerCase();
+            filterUrls(searchTerm);
+        });
+
+        async function loadAllUrls() {
+            try {
+                // Note: We'll need to fetch all URL codes from somewhere
+                // For now, we'll show a message
+                const urlsList = document.getElementById('urlsList');
+                urlsList.innerHTML = `
+                    <div class="info-message">
+                        <p>📝 URLs you create will appear here!</p>
+                        <p style="margin-top: 10px;">
+                            <a href="/" class="btn btn-primary">Create Your First URL</a>
+                        </p>
+                    </div>
+                `;
+
+                // Update stats
+                document.getElementById('totalUrls').textContent = '0';
+                document.getElementById('totalClicks').textContent = '0';
+            } catch (error) {
+                console.error('Error loading URLs:', error);
+                document.getElementById('urlsList').innerHTML = `
+                    <div class="error-message">
+                        ❌ Error loading URLs: ${error.message}
+                    </div>
+                `;
+            }
+        }
+
+        async function loadCacheStatus() {
+            try {
+                const response = await fetch('/api/cache/stats');
+                const data = await response.json();
+                
+                const cacheCount = data.totalCaches || 0;
+                document.getElementById('cacheStatus').textContent = `${cacheCount} Active`;
+            } catch (error) {
+                document.getElementById('cacheStatus').textContent = 'Offline';
+            }
+        }
+
+        function filterUrls(searchTerm) {
+            const filtered = allUrls.filter(url => 
+                url.originalUrl.toLowerCase().includes(searchTerm) ||
+                url.shortCode.toLowerCase().includes(searchTerm)
+            );
+            displayUrls(filtered);
+        }
+
+        function displayUrls(urls) {
+            const urlsList = document.getElementById('urlsList');
+            
+            if (urls.length === 0) {
+                urlsList.innerHTML = `
+                    <div class="info-message">
+                        No URLs found. <a href="/">Create one now!</a>
+                    </div>
+                `;
+                return;
+            }
+
+            urlsList.innerHTML = urls.map(url => `
+                <div class="url-card">
+                    <div class="url-header">
+                        <div class="url-short">
+                            <a href="/${url.shortCode}" target="_blank">${url.shortUrl}</a>
+                        </div>
+                        <div class="url-actions">
+                            <button onclick="viewStats('${url.shortCode}')" class="btn-icon" title="View Stats">
+                                📊
+                            </button>
+                            <button onclick="copyUrl('${url.shortUrl}')" class="btn-icon" title="Copy">
+                                📋
+                            </button>
+                            <button onclick="deleteUrl('${url.shortCode}')" class="btn-icon" title="Delete">
+                                🗑️
+                            </button>
+                        </div>
+                    </div>
+                    <div class="url-original">${url.originalUrl}</div>
+                    <div class="url-stats">
+                        <span>👁️ ${url.accessCount} clicks</span>
+                        <span>📅 ${new Date(url.createdAt).toLocaleDateString()}</span>
+                        ${url.expiryDate ? `<span>⏰ Expires ${new Date(url.expiryDate).toLocaleDateString()}</span>` : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function viewStats(shortCode) {
+            try {
+                const response = await fetch(`/api/stats/${shortCode}`);
+                const data = await response.json();
+                
+                alert(`📊 Statistics for ${shortCode}\n\n` +
+                      `Original URL: ${data.originalUrl}\n` +
+                      `Total Clicks: ${data.accessCount}\n` +
+                      `Created: ${new Date(data.createdAt).toLocaleString()}\n` +
+                      (data.expiryDate ? `Expires: ${new Date(data.expiryDate).toLocaleString()}` : 'Never expires'));
+            } catch (error) {
+                alert('❌ Error loading stats: ' + error.message);
+            }
+        }
+
+        function copyUrl(url) {
+            navigator.clipboard.writeText(url).then(() => {
+                alert('✅ URL copied to clipboard!');
+            });
+        }
+
+        async function deleteUrl(shortCode) {
+            if (!confirm(`Are you sure you want to delete ${shortCode}?`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/shorten/${shortCode}`, {
+                    method: 'DELETE'
+                });
+
+                if (response.ok) {
+                    alert('✅ URL deleted successfully!');
+                    loadAllUrls();
+                } else {
+                    alert('❌ Failed to delete URL');
+                }
+            } catch (error) {
+                alert('❌ Error: ' + error.message);
+            }
+        }
+
+        async function getCacheStats() {
+            try {
+                const response = await fetch('/api/cache/stats');
+                const data = await response.json();
+                
+                const infoDiv = document.getElementById('cacheInfo');
+                infoDiv.innerHTML = `
+                    <div class="cache-stats">
+                        <h3>Cache Statistics</h3>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    </div>
+                `;
+            } catch (error) {
+                alert('❌ Error loading cache stats: ' + error.message);
+            }
+        }
+
+        async function clearCache(cacheName) {
+            if (!confirm(`Clear ${cacheName} cache?`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/cache/${cacheName}`, {
+                    method: 'DELETE'
+                });
+
+                if (response.ok) {
+                    alert(`✅ ${cacheName} cache cleared!`);
+                    loadCacheStatus();
+                } else {
+                    alert('❌ Failed to clear cache');
+                }
+            } catch (error) {
+                alert('❌ Error: ' + error.message);
+            }
+        }
+
+        async function clearAllCaches() {
+            if (!confirm('⚠️ Clear ALL caches? This action cannot be undone.')) {
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/cache', {
+                    method: 'DELETE'
+                });
+
+                if (response.ok) {
+                    alert('✅ All caches cleared!');
+                    loadCacheStatus();
+                } else {
+                    alert('❌ Failed to clear caches');
+                }
+            } catch (error) {
+                alert('❌ Error: ' + error.message);
+            }
+        }
+    </script>
+</body>
+</html>
+
